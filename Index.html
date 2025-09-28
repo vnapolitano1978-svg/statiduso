@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestione Stati D'Uso</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .modal {
+            transition: opacity 0.3s ease-in-out;
+        }
+        .container {
+            max-width: 1024px;
+        }
+        .input-field {
+            @apply w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200;
+        }
+        .vehicle-table {
+            @apply min-w-full bg-white rounded-xl overflow-hidden shadow;
+        }
+        .vehicle-table th {
+            @apply px-10 py-4 text-left text-sm font-bold text-gray-500 tracking-wider border-b border-gray-200;
+        }
+        .vehicle-table td {
+            @apply px-8 py-6 text-sm text-gray-900 font-medium;
+        }
+        .vehicle-table tbody tr:nth-child(even) {
+            background-color: #f9fafb;
+        }
+        .vehicle-table tbody tr:hover {
+            @apply bg-blue-50 transition-colors duration-200;
+        }
+        .chart-container {
+            width: 100%;
+            height: 300px;
+            margin-top: 2rem;
+        }
+        .loading-spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen p-4">
+
+    <!-- Modale per i messaggi e le conferme -->
+    <div id="message-modal" class="modal fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-lg p-6 shadow-xl w-80">
+            <h3 id="modal-title" class="text-lg font-semibold mb-2"></h3>
+            <p id="modal-text" class="text-sm text-gray-600 mb-4"></p>
+            <div id="modal-buttons" class="flex justify-end space-x-2">
+                <button id="modal-confirm-button" class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors hidden">Elimina</button>
+                <button id="modal-close-button" class="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenitore Principale dell'Applicazione -->
+    <div id="app-container" class="container bg-white p-8 rounded-xl shadow-2xl w-full transition-all duration-300 transform scale-100 opacity-100">
+        <div class="flex justify-between items-center mb-6 border-b pb-4">
+            <div class="flex items-center space-x-4">
+                <!-- Inizio logo JPG -->
+                <img src="logo.jpg" alt="Logo aziendale" class="h-12 w-auto" onerror="this.onerror=null;this.src='https://placehold.co/100x100?text=LOGO'">
+                <!-- Fine logo JPG -->
+                <h1 class="text-3xl font-bold text-gray-800">Gestione Stati D'Uso</h1>
+            </div>
+            <div class="flex items-center space-x-4">
+                <button id="import-button" class="px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors">Importa da File Excel</button>
+                <button id="view-all-button" class="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors">
+                    Visualizza/Cerca Veicoli
+                </button>
+            </div>
+        </div>
+        
+        <!-- Form di Inserimento Dati -->
+        <div id="data-entry-section" class="mb-8">
+            <h2 id="form-title" class="text-2xl font-semibold text-gray-700 mb-4">Inserimento Dati Veicolo</h2>
+            <form id="vehicle-form" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <input type="hidden" id="vehicle-id">
+                <div>
+                    <label for="data-ora" class="block text-sm font-medium text-gray-700 mb-1">Data e Ora</label>
+                    <input type="datetime-local" id="data-ora" name="data-ora" class="input-field" required>
+                </div>
+                <div>
+                    <label for="marca" class="block text-sm font-medium text-gray-700 mb-1">Marca</label>
+                    <input type="text" id="marca" name="marca" placeholder="Es. FIAT" class="input-field" oninput="this.value = this.value.toUpperCase()" required>
+                </div>
+                <div>
+                    <label for="modello" class="block text-sm font-medium text-gray-700 mb-1">Modello</label>
+                    <input type="text" id="modello" name="modello" placeholder="Es. PUNTO" class="input-field" oninput="this.value = this.value.toUpperCase()" required>
+                </div>
+                <div>
+                    <label for="km-attuali" class="block text-sm font-medium text-gray-700 mb-1">Km Attuali</label>
+                    <input type="number" id="km-attuali" name="km-attuali" placeholder="Es. 120000" class="input-field" required>
+                </div>
+                <div>
+                    <label for="targa" class="block text-sm font-medium text-gray-700 mb-1">Targa</label>
+                    <input type="text" id="targa" name="targa" placeholder="Es. AB123CD" class="input-field uppercase" oninput="this.value = this.value.toUpperCase()" required pattern="[A-Z]{2}[0-9]{3}[A-Z]{2}" title="Formato richiesto: LLNNNLL (Es. AB123CD)">
+                </div>
+                <div>
+                    <label for="data-immatricolazione" class="block text-sm font-medium text-gray-700 mb-1">Data Immatricolazione</label>
+                    <input type="date" id="data-immatricolazione" name="data-immatricolazione" class="input-field" required>
+                </div>
+                <div>
+                    <label for="spese-ripristino" class="block text-sm font-medium text-gray-700 mb-1">Spese di Ripristino (€)</label>
+                    <input type="number" id="spese-ripristino" name="spese-ripristino" placeholder="Es. 500.50" step="0.01" class="input-field" required>
+                </div>
+                <div>
+                    <label for="nome-venditore" class="block text-sm font-medium text-gray-700 mb-1">Nome Venditore</label>
+                    <input type="text" id="nome-venditore" name="nome-venditore" placeholder="Es. MARIO ROSSI" class="input-field" oninput="this.value = this.value.toUpperCase()" required>
+                </div>
+                <div class="md:col-span-2 lg:col-span-3">
+                    <label for="descrizione" class="block text-sm font-medium text-gray-700 mb-1">Descrizione del Veicolo</label>
+                    <textarea id="descrizione" name="descrizione" rows="4" placeholder="DESCRIZIONE DEL VEICOLO..." class="input-field" oninput="this.value = this.value.toUpperCase()"></textarea>
+                </div>
+                <div class="md:col-span-2 lg:col-span-3 flex justify-end space-x-2">
+                    <button type="submit" id="save-button" class="px-6 py-3 bg-green-500 text-white font-semibold rounded-lg hover:bg-green-600 transition-colors">Salva Veicolo</button>
+                    <button type="button" id="cancel-edit-button" class="px-6 py-3 bg-gray-400 text-white font-semibold rounded-lg hover:bg-gray-500 transition-colors hidden">Annulla Modifica</button>
+                </div>
+            </form>
+        </div>
+
+        <hr class="my-8">
+        
+        <!-- Elenco Veicoli -->
+        <div id="vehicle-list-section" class="mb-8">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-semibold text-gray-700">Elenco Veicoli</h2>
+                <button id="export-button" class="px-4 py-2 bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors">Esporta in Excel</button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="vehicle-table">
+                    <thead>
+                        <tr>
+                            <th>Targa</th>
+                            <th>Marca</th>
+                            <th>Modello</th>
+                            <th>Km</th>
+                            <th>Venditore</th>
+                            <th>Azioni</th>
+                        </tr>
+                    </thead>
+                    <tbody id="vehicles-table-body">
+                        <!-- I dati verranno inseriti qui dal JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="no-vehicles-message" class="text-center text-gray-500 mt-4 hidden">Nessun veicolo registrato.</div>
+        </div>
+
+        <hr class="my-8">
+
+        <!-- Sezione Report e Statistiche -->
+        <div id="report-section">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-semibold text-gray-700">Report e Statistiche</h2>
+            </div>
+            <div class="flex flex-col sm:flex-row items-end gap-4 mb-6">
+                <div>
+                    <label for="report-type" class="block text-sm font-medium text-gray-700 mb-1">Tipo di Report</label>
+                    <select id="report-type" class="input-field">
+                        <option value="monthly">Mensile</option>
+                        <option value="quarterly">Trimestrale</option>
+                    </select>
+                </div>
+                <div id="monthly-filter-container">
+                    <label for="report-mese" class="block text-sm font-medium text-gray-700 mb-1">Mese</label>
+                    <input type="month" id="report-mese" name="report-mese" class="input-field">
+                </div>
+                <div id="quarterly-filter-container" class="hidden">
+                    <label for="report-year" class="block text-sm font-medium text-gray-700 mb-1">Anno</label>
+                    <input type="number" id="report-year" name="report-year" class="input-field mb-2" placeholder="Es. 2024">
+                    <label for="report-quarter" class="block text-sm font-medium text-gray-700 mb-1">Trimestre</label>
+                    <select id="report-quarter" class="input-field">
+                        <option value="1">1° Trimestre (Gen-Mar)</option>
+                        <option value="2">2° Trimestre (Apr-Giu)</option>
+                        <option value="3">3° Trimestre (Lug-Set)</option>
+                        <option value="4">4° Trimestre (Ott-Dic)</option>
+                    </select>
+                </div>
+                <button id="genera-report" class="px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600 transition-colors">Genera Report</button>
+            </div>
+            
+            <div id="report-output" class="bg-gray-50 p-6 rounded-lg shadow-inner hidden">
+                <h3 id="report-title-display" class="text-xl font-bold mb-4">Statistiche</h3>
+                <div id="report-data" class="space-y-4 mb-8">
+                    <!-- Il riepilogo verrà inserito qui -->
+                </div>
+                <div id="report-table-container" class="mb-8">
+                     <table class="vehicle-table">
+                        <thead>
+                            <tr>
+                                <th>Venditore</th>
+                                <th>Veicoli</th>
+                                <th>Spese Totali</th>
+                            </tr>
+                        </thead>
+                        <tbody id="report-table-body"></tbody>
+                     </table>
+                </div>
+                <div class="chart-container">
+                    <canvas id="sales-chart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Nuova Pagina di Ricerca -->
+    <div id="query-page-container" class="container bg-white p-8 rounded-xl shadow-2xl w-full hidden transition-all duration-300 transform scale-95 opacity-0">
+        <div class="flex justify-between items-center mb-6 border-b pb-4">
+            <div class="flex items-center space-x-4">
+                <h1 class="text-3xl font-bold text-gray-800">Archivio Completo e Ricerca</h1>
+            </div>
+            <div class="flex items-center space-x-4">
+                 <button id="back-to-dashboard" class="px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-colors">
+                    Torna alla Dashboard
+                </button>
+            </div>
+        </div>
+
+        <div class="mb-8">
+            <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                <input type="text" id="search-input" placeholder="Cerca per targa, marca, modello, venditore..." class="input-field" oninput="this.value = this.value.toUpperCase()">
+                <button id="search-button" class="px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600 transition-colors">Cerca</button>
+            </div>
+            
+            <div class="overflow-x-auto">
+                <table class="vehicle-table">
+                    <thead>
+                        <tr>
+                            <th>N.</th>
+                            <th>Targa</th>
+                            <th>Marca</th>
+                            <th>Modello</th>
+                            <th>Km</th>
+                            <th>Venditore</th>
+                            <th>Data e Ora</th>
+                            <th>Spese di Ripristino (€)</th>
+                            <th>Azioni</th>
+                        </tr>
+                    </thead>
+                    <tbody id="query-results-table-body">
+                        <!-- I risultati della ricerca verranno inseriti qui -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="no-results-message" class="text-center text-gray-500 mt-4 hidden">Nessun veicolo trovato.</div>
+        </div>
+    </div>
+
+    <!-- Nuova Pagina di Importazione -->
+    <div id="import-page-container" class="container bg-white p-8 rounded-xl shadow-2xl w-full hidden transition-all duration-300 transform scale-95 opacity-0">
+        <div class="flex justify-between items-center mb-6 border-b pb-4">
+            <div class="flex items-center space-x-4">
+                <h1 class="text-3xl font-bold text-gray-800">Importa Dati da Excel</h1>
+            </div>
+            <div class="flex items-center space-x-4">
+                 <button id="back-to-dashboard-from-import" class="px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-colors">
+                    Torna alla Dashboard
+                </button>
+            </div>
+        </div>
+        <div class="mb-8">
+            <p class="text-gray-600 mb-4">Carica un file CSV (separato da punto e virgola) per importare i veicoli. Assicurati che il formato del file corrisponda al tracciato fornito.</p>
+            <input type="file" id="import-file-input" accept=".csv" class="input-field mb-4">
+            <button id="start-import-button" class="px-6 py-3 bg-green-500 text-white font-semibold rounded-lg hover:bg-green-600 transition-colors">Avvia Importazione</button>
+        </div>
+        <div id="import-status" class="hidden">
+            <h2 class="text-2xl font-semibold text-gray-700 mb-2">Stato Importazione</h2>
+            <div id="import-progress-bar" class="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700 mb-2 hidden">
+                <div class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div>
+            </div>
+            <p id="import-summary" class="text-sm text-gray-600"></p>
+            <ul id="import-error-list" class="mt-4 space-y-2 text-sm text-red-600"></ul>
+        </div>
+    </div>
+
+    <!-- Script JavaScript -->
+    <script>
+        // Funzione per impostare l'ora e la data correnti
+        function setInitialDateTime() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const datetimeLocal = `${year}-${month}-${day}T${hours}:${minutes}`;
+            document.getElementById('data-ora').value = datetimeLocal;
+        }
+
+        // Funzione per mostrare il modale
+        function showModal(title, message, showConfirm = false, onConfirm = null) {
+            const modalTitle = document.getElementById('modal-title');
+            const modalText = document.getElementById('modal-text');
+            const modalConfirmButton = document.getElementById('modal-confirm-button');
+            const modalCloseButton = document.getElementById('modal-close-button');
+            const messageModal = document.getElementById('message-modal');
+
+            modalTitle.textContent = title;
+            modalText.textContent = message;
+            modalConfirmButton.classList.toggle('hidden', !showConfirm);
+            modalCloseButton.textContent = showConfirm ? 'Annulla' : 'OK';
+            messageModal.classList.remove('hidden');
+
+            if (showConfirm && onConfirm) {
+                modalConfirmButton.onclick = () => {
+                    onConfirm();
+                    messageModal.classList.add('hidden');
+                };
+            } else {
+                 modalCloseButton.onclick = () => {
+                    messageModal.classList.add('hidden');
+                };
+            }
+        }
+        
+        // Riferimenti agli elementi UI
+        const appContainer = document.getElementById('app-container');
+        const queryPageContainer = document.getElementById('query-page-container');
+        const importPageContainer = document.getElementById('import-page-container');
+        const vehicleForm = document.getElementById('vehicle-form');
+        const formTitle = document.getElementById('form-title');
+        const vehicleIdInput = document.getElementById('vehicle-id');
+        const cancelEditButton = document.getElementById('cancel-edit-button');
+        const exportButton = document.getElementById('export-button');
+        const generaReportButton = document.getElementById('genera-report');
+        const reportTypeSelect = document.getElementById('report-type');
+        const monthlyFilterContainer = document.getElementById('monthly-filter-container');
+        const quarterlyFilterContainer = document.getElementById('quarterly-filter-container');
+        const reportMeseInput = document.getElementById('report-mese');
+        const reportYearInput = document.getElementById('report-year');
+        const reportQuarterSelect = document.getElementById('report-quarter');
+        const reportOutputDiv = document.getElementById('report-output');
+        const reportTitleDisplay = document.getElementById('report-title-display');
+        const vehiclesTableBody = document.getElementById('vehicles-table-body');
+        const noVehiclesMessage = document.getElementById('no-vehicles-message');
+        const reportTableBody = document.getElementById('report-table-body');
+        const salesChartCanvas = document.getElementById('sales-chart');
+        const viewAllButton = document.getElementById('view-all-button');
+        const importButton = document.getElementById('import-button');
+        const backToDashboardButton = document.getElementById('back-to-dashboard');
+        const backToDashboardFromImportButton = document.getElementById('back-to-dashboard-from-import');
+        const searchInput = document.getElementById('search-input');
+        const searchButton = document.getElementById('search-button');
+        const queryResultsTableBody = document.getElementById('query-results-table-body');
+        const noResultsMessage = document.getElementById('no-results-message');
+        const importFileInput = document.getElementById('import-file-input');
+        const startImportButton = document.getElementById('start-import-button');
+        const importStatusDiv = document.getElementById('import-status');
+        const importProgressBar = document.getElementById('import-progress-bar');
+        const importSummary = document.getElementById('import-summary');
+        const importErrorList = document.getElementById('import-error-list');
+
+        let allVehicles = [];
+        let chartInstance = null;
+
+        // Funzione per caricare i veicoli dal localStorage
+        function loadVehiclesFromLocalStorage() {
+            try {
+                const vehicles = JSON.parse(localStorage.getItem('vehicles')) || [];
+                allVehicles = vehicles;
+                renderVehiclesTable(allVehicles);
+            } catch (error) {
+                console.error("Errore nel caricamento dei dati da localStorage:", error);
+                showModal("Errore", "Si è verificato un problema nel caricamento dei dati locali.");
+            }
+        }
+
+        // Funzione per salvare i veicoli nel localStorage
+        function saveVehiclesToLocalStorage() {
+            try {
+                localStorage.setItem('vehicles', JSON.stringify(allVehicles));
+            } catch (error) {
+                console.error("Errore nel salvataggio dei dati su localStorage:", error);
+                showModal("Errore", "Si è verificato un problema nel salvataggio dei dati locali.");
+            }
+        }
+
+        // Funzione per resettare il form
+        function resetForm() {
+            vehicleForm.reset();
+            vehicleIdInput.value = '';
+            formTitle.textContent = 'Inserimento Dati Veicolo';
+            document.getElementById('save-button').textContent = 'Salva Veicolo';
+            cancelEditButton.classList.add('hidden');
+            setInitialDateTime();
+        }
+
+        // Funzione per visualizzare la tabella dei veicoli
+        function renderVehiclesTable(vehicles) {
+            vehiclesTableBody.innerHTML = '';
+            if (vehicles.length === 0) {
+                noVehiclesMessage.classList.remove('hidden');
+            } else {
+                noVehiclesMessage.classList.add('hidden');
+                vehicles.forEach(vehicle => {
+                    const row = document.createElement('tr');
+                    row.classList.add('even:bg-gray-50', 'hover:bg-blue-50', 'transition-colors', 'duration-200');
+                    row.innerHTML = `
+                        <td class="text-sm text-gray-900 font-medium">${vehicle['targa']}</td>
+                        <td>${vehicle['marca']}</td>
+                        <td>${vehicle['modello']}</td>
+                        <td>${vehicle['km-attuali']}</td>
+                        <td>${vehicle['nome-venditore']}</td>
+                        <td class="flex items-center space-x-2">
+                            <button class="px-3 py-1 text-xs font-semibold rounded-lg bg-yellow-400 text-yellow-800 hover:bg-yellow-500 transition-colors edit-button" data-id="${vehicle.id}">Modifica</button>
+                            <button class="px-3 py-1 text-xs font-semibold rounded-lg bg-red-400 text-red-800 hover:bg-red-500 transition-colors delete-button" data-id="${vehicle.id}">Elimina</button>
+                        </td>
+                    `;
+                    vehiclesTableBody.appendChild(row);
+                });
+                
+                // Aggiunge event listener per i pulsanti di modifica ed eliminazione
+                document.querySelectorAll('.edit-button').forEach(button => {
+                    button.addEventListener('click', (e) => editVehicle(e.target.dataset.id));
+                });
+                document.querySelectorAll('.delete-button').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const id = e.target.dataset.id;
+                        showModal(
+                            "Conferma Eliminazione",
+                            "Sei sicuro di voler eliminare questo veicolo?",
+                            true,
+                            () => deleteVehicle(id)
+                        );
+                    });
+                });
+            }
+        }
+        
+        // Funzione per modificare un veicolo
+        function editVehicle(id) {
+            const docData = allVehicles.find(v => v.id === id);
+            if (docData) {
+                vehicleIdInput.value = docData.id;
+                document.getElementById('data-ora').value = docData['data-ora'];
+                document.getElementById('marca').value = docData['marca'];
+                document.getElementById('modello').value = docData['modello'];
+                document.getElementById('km-attuali').value = docData['km-attuali'];
+                document.getElementById('targa').value = docData['targa'];
+                document.getElementById('data-immatricolazione').value = docData['data-immatricolazione'];
+                document.getElementById('spese-ripristino').value = docData['spese-ripristino'];
+                document.getElementById('nome-venditore').value = docData['nome-venditore'];
+                document.getElementById('descrizione').value = docData['descrizione'] || '';
+                
+                formTitle.textContent = 'Modifica Dati Veicolo';
+                document.getElementById('save-button').textContent = 'Aggiorna Veicolo';
+                cancelEditButton.classList.remove('hidden');
+            }
+        }
+        
+        // Funzione per eliminare un veicolo
+        function deleteVehicle(id) {
+            allVehicles = allVehicles.filter(v => v.id !== id);
+            saveVehiclesToLocalStorage();
+            loadVehiclesFromLocalStorage();
+            showModal("Successo", "Veicolo eliminato con successo!");
+        }
+        
+        // Annulla modifica
+        cancelEditButton.addEventListener('click', resetForm);
+
+        // Gestione dell'invio del form (Salva e Aggiorna)
+        vehicleForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+
+            const targaInput = document.getElementById('targa');
+            const targaValue = targaInput.value.trim().toUpperCase();
+            const targaRegex = /^[A-Z]{2}[0-9]{3}[A-Z]{2}$/;
+
+            if (!targaRegex.test(targaValue)) {
+                showModal("Errore di Formato", "Il formato della targa non è corretto. Deve essere LLNNNLL (Es. AB123CD).");
+                return;
+            }
+            
+            const id = vehicleIdInput.value;
+            const formData = new FormData(e.target);
+            const data = Object.fromEntries(formData.entries());
+
+            // Converte i tipi di dati numerici
+            data['km-attuali'] = Number(data['km-attuali']);
+            data['spese-ripristino'] = Number(data['spese-ripristino']);
+            
+            if (id) {
+                // Aggiorna veicolo esistente
+                const vehicleIndex = allVehicles.findIndex(v => v.id === id);
+                if (vehicleIndex !== -1) {
+                    allVehicles[vehicleIndex] = { ...allVehicles[vehicleIndex], ...data };
+                    showModal("Successo", "Veicolo aggiornato con successo!");
+                }
+            } else {
+                // Salva nuovo veicolo
+                const newId = Date.now().toString(); // Genera un ID unico
+                allVehicles.push({ id: newId, ...data });
+                showModal("Successo", "Veicolo salvato con successo!");
+            }
+            
+            saveVehiclesToLocalStorage();
+            loadVehiclesFromLocalStorage();
+            resetForm();
+        });
+
+        // Gestione dell'esportazione in Excel (CSV)
+        exportButton.addEventListener('click', () => {
+            if (allVehicles.length === 0) {
+                showModal("Esportazione Fallita", "Non ci sono veicoli da esportare.");
+                return;
+            }
+
+            const header = ['targa', 'marca', 'modello', 'km-attuali', 'data-immatricolazione', 'spese-ripristino', 'nome-venditore', 'data-ora', 'descrizione'];
+            let csv = header.join(';') + '\n';
+            
+            allVehicles.forEach(vehicle => {
+                const row = [
+                    vehicle['targa'],
+                    vehicle['marca'],
+                    vehicle['modello'],
+                    vehicle['km-attuali'],
+                    vehicle['data-immatricolazione'],
+                    vehicle['spese-ripristino'],
+                    `"${vehicle['nome-venditore']}"`,
+                    vehicle['data-ora'],
+                    `"${vehicle['descrizione'] || ''}"`
+                ];
+                csv += row.join(';') + '\n';
+            });
+            
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", `veicoli_esportazione_${new Date().toISOString().slice(0, 10)}.csv`);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            showModal("Successo", "Dati esportati in veicoli.csv con successo!");
+        });
+
+        // Logica per mostrare/nascondere i filtri in base al tipo di report
+        reportTypeSelect.addEventListener('change', (e) => {
+            if (e.target.value === 'monthly') {
+                monthlyFilterContainer.classList.remove('hidden');
+                quarterlyFilterContainer.classList.add('hidden');
+            } else {
+                monthlyFilterContainer.classList.add('hidden');
+                quarterlyFilterContainer.classList.remove('hidden');
+            }
+        });
+
+        // Funzione per generare il report e il grafico
+        generaReportButton.addEventListener('click', async () => {
+            let monthlyVehiclesReport;
+            let reportTitleText = "Statistiche";
+
+            const reportType = reportTypeSelect.value;
+            
+            if (reportType === 'monthly') {
+                const selectedMonth = reportMeseInput.value;
+                if (!selectedMonth) {
+                    showModal("Attenzione", "Seleziona un mese e un anno per generare il report.");
+                    return;
+                }
+                const [year, month] = selectedMonth.split('-').map(Number);
+                const startDate = new Date(year, month - 1, 1);
+                const endDate = new Date(year, month, 0, 23, 59, 59, 999);
+                monthlyVehiclesReport = allVehicles.filter(vehicle => {
+                    const vehicleDate = new Date(vehicle['data-ora']);
+                    return vehicleDate >= startDate && vehicleDate <= endDate;
+                });
+                const monthName = new Date(year, month - 1, 1).toLocaleString('it-IT', { month: 'long', year: 'numeric' });
+                reportTitleText = `Statistiche Mensili - ${monthName}`;
+            } else { // quarterly
+                const selectedYear = reportYearInput.value;
+                const selectedQuarter = reportQuarterSelect.value;
+                if (!selectedYear || !selectedQuarter) {
+                    showModal("Attenzione", "Seleziona un anno e un trimestre per generare il report.");
+                    return;
+                }
+                const startMonth = (selectedQuarter - 1) * 3;
+                const startDate = new Date(selectedYear, startMonth, 1);
+                const endDate = new Date(selectedYear, startMonth + 3, 0, 23, 59, 59, 999);
+                monthlyVehiclesReport = allVehicles.filter(vehicle => {
+                    const vehicleDate = new Date(vehicle['data-ora']);
+                    return vehicleDate >= startDate && vehicleDate <= endDate;
+                });
+                reportTitleText = `Statistiche Trimestrali - Q${selectedQuarter} ${selectedYear}`;
+            }
+
+            // Calcola le statistiche
+            const stats = {};
+            monthlyVehiclesReport.forEach(vehicle => {
+                const venditore = vehicle['nome-venditore'];
+                if (!stats[venditore]) {
+                    stats[venditore] = {
+                        veicoli: 0,
+                        speseTotali: 0
+                    };
+                }
+                stats[venditore].veicoli++;
+                stats[venditore].speseTotali += vehicle['spese-ripristino'];
+            });
+
+            // Aggiorna l'interfaccia utente del report
+            reportTableBody.innerHTML = '';
+            reportOutputDiv.classList.remove('hidden');
+            reportTitleDisplay.textContent = reportTitleText;
+
+            if (Object.keys(stats).length === 0) {
+                reportTableBody.innerHTML = `<tr><td colspan="3" class="text-center text-gray-500 py-4">Nessun dato trovato per il periodo selezionato.</td></tr>`;
+                if (chartInstance) chartInstance.destroy();
+            } else {
+                const labels = Object.keys(stats);
+                const data = labels.map(label => stats[label].veicoli);
+                renderChart(labels, data);
+                
+                labels.forEach(venditore => {
+                    const sellerStats = stats[venditore];
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td>${venditore}</td>
+                        <td>${sellerStats.veicoli}</td>
+                        <td>${sellerStats.speseTotali.toFixed(2)} €</td>
+                    `;
+                    reportTableBody.appendChild(row);
+                });
+            }
+        });
+
+        
+        // Funzione per disegnare il grafico (usando Chart.js)
+        function renderChart(labels, data) {
+            const ctx = salesChartCanvas.getContext('2d');
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Veicoli Venduti',
+                        data: data,
+                        backgroundColor: 'rgba(59, 130, 246, 0.5)',
+                        borderColor: 'rgba(59, 130, 246, 1)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Numero di Veicoli'
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Logica per il cambio di pagina
+        function goToPage(page) {
+            appContainer.classList.add('hidden', 'scale-95', 'opacity-0');
+            queryPageContainer.classList.add('hidden', 'scale-95', 'opacity-0');
+            importPageContainer.classList.add('hidden', 'scale-95', 'opacity-0');
+
+            if (page === 'dashboard') {
+                appContainer.classList.remove('hidden', 'scale-95', 'opacity-0');
+                searchInput.value = '';
+                resetForm();
+            } else if (page === 'query') {
+                queryPageContainer.classList.remove('hidden', 'scale-95', 'opacity-0');
+                renderQueryResults(allVehicles);
+            } else if (page === 'import') {
+                importPageContainer.classList.remove('hidden', 'scale-95', 'opacity-0');
+                importStatusDiv.classList.add('hidden');
+                importFileInput.value = null;
+            }
+        }
+        
+        viewAllButton.addEventListener('click', () => goToPage('query'));
+        importButton.addEventListener('click', () => goToPage('import'));
+        backToDashboardButton.addEventListener('click', () => goToPage('dashboard'));
+        backToDashboardFromImportButton.addEventListener('click', () => goToPage('dashboard'));
+
+        // Logica di ricerca
+        searchInput.addEventListener('input', () => {
+            const query = searchInput.value.toLowerCase().trim();
+            if (query === '') {
+                renderQueryResults(allVehicles);
+            } else {
+                const filteredVehicles = allVehicles.filter(vehicle => {
+                    return (
+                        (vehicle.targa && vehicle.targa.toLowerCase().includes(query)) ||
+                        (vehicle.marca && vehicle.marca.toLowerCase().includes(query)) ||
+                        (vehicle.modello && vehicle.modello.toLowerCase().includes(query)) ||
+                        (vehicle['nome-venditore'] && vehicle['nome-venditore'].toLowerCase().includes(query))
+                    );
+                });
+                renderQueryResults(filteredVehicles);
+            }
+        });
+        
+        // Funzione per visualizzare i risultati della ricerca
+        function renderQueryResults(vehicles) {
+            queryResultsTableBody.innerHTML = '';
+            if (vehicles.length === 0) {
+                noResultsMessage.classList.remove('hidden');
+            } else {
+                noResultsMessage.classList.add('hidden');
+                vehicles.forEach((vehicle, index) => {
+                    const row = document.createElement('tr');
+                    row.classList.add('even:bg-gray-50', 'hover:bg-blue-50', 'transition-colors', 'duration-200');
+                    row.innerHTML = `
+                        <td>${index + 1}</td>
+                        <td>${vehicle.targa}</td>
+                        <td>${vehicle.marca}</td>
+                        <td>${vehicle.modello}</td>
+                        <td>${vehicle['km-attuali']}</td>
+                        <td>${vehicle['nome-venditore']}</td>
+                        <td>${vehicle['data-ora']}</td>
+                        <td>${vehicle['spese-ripristino'].toFixed(2)} €</td>
+                        <td class="flex items-center space-x-2">
+                            <button class="px-3 py-1 text-xs font-semibold rounded-lg bg-yellow-400 text-yellow-800 hover:bg-yellow-500 transition-colors edit-button" data-id="${vehicle.id}">Modifica</button>
+                            <button class="px-3 py-1 text-xs font-semibold rounded-lg bg-red-400 text-red-800 hover:bg-red-500 transition-colors delete-button" data-id="${vehicle.id}">Elimina</button>
+                        </td>
+                    `;
+                    queryResultsTableBody.appendChild(row);
+                });
+                
+                // Aggiunge event listener per i pulsanti di modifica ed eliminazione nella pagina di ricerca
+                document.querySelectorAll('#query-results-table-body .edit-button').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        editVehicle(e.target.dataset.id);
+                        goToPage('dashboard');
+                    });
+                });
+                document.querySelectorAll('#query-results-table-body .delete-button').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const id = e.target.dataset.id;
+                        showModal(
+                            "Conferma Eliminazione",
+                            "Sei sicuro di voler eliminare questo veicolo?",
+                            true,
+                            () => deleteVehicle(id)
+                        );
+                    });
+                });
+            }
+        }
+
+        // Funzione per l'importazione dei dati
+        startImportButton.addEventListener('click', () => {
+            const file = importFileInput.files[0];
+            if (!file) {
+                showModal("Nessun File Selezionato", "Per favore, seleziona un file CSV da importare.");
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const contents = e.target.result;
+                processCsvData(contents);
+            };
+            reader.readAsText(file);
+        });
+
+        function processCsvData(csvString) {
+            importStatusDiv.classList.remove('hidden');
+            importSummary.textContent = '';
+            importErrorList.innerHTML = '';
+            importProgressBar.classList.remove('hidden');
+            importProgressBar.querySelector('div').style.width = '0%';
+
+            const lines = csvString.trim().split('\n');
+            const headers = lines[0].split(';');
+            const validHeaders = ['targa', 'marca', 'modello', 'km-attuali', 'data-immatricolazione', 'spese-ripristino', 'nome-venditore', 'data-ora', 'descrizione'];
+            const headerMapping = {};
+
+            // Mappa le intestazioni del file CSV con quelle valide
+            headers.forEach((header, index) => {
+                const cleanedHeader = header.trim().toLowerCase();
+                if (validHeaders.includes(cleanedHeader)) {
+                    headerMapping[cleanedHeader] = index;
+                }
+            });
+
+            // Controlla se tutte le intestazioni obbligatorie sono presenti
+            const requiredHeaders = ['targa', 'marca', 'modello', 'km-attuali', 'data-immatricolazione', 'spese-ripristino', 'nome-venditore', 'data-ora'];
+            const missingHeaders = requiredHeaders.filter(h => !(h in headerMapping));
+
+            if (missingHeaders.length > 0) {
+                showModal("Errore di Importazione", `Intestazioni mancanti: ${missingHeaders.join(', ')}. Controlla il tracciato di importazione.`);
+                importStatusDiv.classList.add('hidden');
+                return;
+            }
+
+            const dataRows = lines.slice(1);
+            let importedCount = 0;
+            let errorCount = 0;
+            const newVehicles = [];
+
+            dataRows.forEach((line, index) => {
+                const values = line.split(';');
+                if (values.length < validHeaders.length) {
+                    const errorItem = document.createElement('li');
+                    errorItem.textContent = `Errore alla riga ${index + 2}: Dati mancanti o formato errato. Riga saltata.`;
+                    importErrorList.appendChild(errorItem);
+                    errorCount++;
+                    return;
+                }
+
+                const newVehicle = {};
+                let hasError = false;
+
+                try {
+                    newVehicle.id = `imported-${Date.now()}-${index}`;
+                    newVehicle['targa'] = values[headerMapping['targa']].trim().toUpperCase();
+                    newVehicle['marca'] = values[headerMapping['marca']].trim().toUpperCase();
+                    newVehicle['modello'] = values[headerMapping['modello']].trim().toUpperCase();
+                    newVehicle['km-attuali'] = Number(values[headerMapping['km-attuali']].trim());
+                    newVehicle['data-immatricolazione'] = values[headerMapping['data-immatricolazione']].trim();
+                    newVehicle['spese-ripristino'] = Number(values[headerMapping['spese-ripristino']].replace(',', '.').trim()); // Gestisce anche la virgola
+                    newVehicle['nome-venditore'] = values[headerMapping['nome-venditore']].trim().toUpperCase();
+                    newVehicle['data-ora'] = values[headerMapping['data-ora']].trim();
+                    newVehicle['descrizione'] = values[headerMapping['descrizione']] ? values[headerMapping['descrizione']].trim() : '';
+
+                    // Validazione dei dati
+                    if (isNaN(newVehicle['km-attuali']) || isNaN(newVehicle['spese-ripristino'])) {
+                        throw new Error("Dati numerici non validi.");
+                    }
+                    if (!/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/.test(newVehicle['targa'])) {
+                        throw new Error("Formato targa non valido.");
+                    }
+                } catch (e) {
+                    const errorItem = document.createElement('li');
+                    errorItem.textContent = `Errore alla riga ${index + 2}: ${e.message}. Riga saltata.`;
+                    importErrorList.appendChild(errorItem);
+                    errorCount++;
+                    hasError = true;
+                }
+
+                if (!hasError) {
+                    newVehicles.push(newVehicle);
+                    importedCount++;
+                }
+
+                // Aggiorna la barra di progresso
+                const progress = ((index + 1) / dataRows.length) * 100;
+                importProgressBar.querySelector('div').style.width = `${progress}%`;
+            });
+            
+            // Aggiungi i nuovi veicoli a quelli esistenti
+            allVehicles = [...allVehicles, ...newVehicles];
+            saveVehiclesToLocalStorage();
+            loadVehiclesFromLocalStorage();
+
+            importSummary.textContent = `Importazione completata: ${importedCount} record importati, ${errorCount} errori rilevati.`;
+        }
+        
+        // Inizializza l'applicazione quando la pagina viene caricata
+        window.addEventListener('load', () => {
+            setInitialDateTime();
+            loadVehiclesFromLocalStorage();
+        });
+    </script>
+</body>
+</html>
